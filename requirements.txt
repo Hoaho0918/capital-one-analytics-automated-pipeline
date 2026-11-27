@@ -1,0 +1,21 @@
+# Pipeline (ingestion, audit logging, gold export)
+pandas>=2.2
+duckdb>=1.5
+
+# Transformations
+dbt-core>=1.12,<2.0
+dbt-duckdb>=1.11
+
+# Dashboard (dashboards/app.py)
+streamlit>=1.45
+altair>=5.5
+
+# Data-quality investigator (src/quality/investigator.py)
+anthropic>=2.0,<3
+
+# Tests
+pytest>=8.0
+
+# Optional orchestration (not installed by default; heavy):
+#   apache-airflow>=3
+#   astronomer-cosmos

@@ -1,0 +1,66 @@
+version: 2
+
+models:
+  - name: stg_customer_profile
+    description: "Staged client demographic profiles and qualitative attributes exactly matching the Customer group."
+    columns:
+      - name: customer_id
+        description: "Primary key identifying the customer profile."
+        data_tests:
+          - unique
+          - not_null
+
+      - name: customer_age
+        description: "Computed age of the profile owner."
+        data_tests:
+          - not_null
+
+  - name: stg_account_activity
+    description: "Daily account activity. Grain: one row per (account_id, activity_date)."
+    data_tests:
+      - unique:
+          column_name: "account_id || '|' || cast(activity_date as varchar)"
+    columns:
+      - name: account_id
+        description: "Banking or investment account identifier. Part of the composite key."
+        data_tests:
+          - not_null
+
+      - name: customer_id
+        description: "Owning customer (from Account Activity.customer_id)."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_customer_profile')
+                field: customer_id
+
+      - name: current_balance
+        description: "Net cash balance currently resting in the account ledger."
+        data_tests:
+          - not_null
+
+      - name: activity_date
+        description: "Calendar date of the time-series entry. Part of the composite key."
+        data_tests:
+          - not_null
+
+  - name: stg_loan_application_summary
+    description: "Staged risk evaluation parameters, behavioral profile traits, and approval statuses."
+    columns:
+      - name: customer_id
+        description: "Foreign key mapping back to the customer profile master record."
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_customer_profile')
+                field: customer_id
+
+      - name: loan_approval_status
+        description: "Current adjudication state of the credit request. Evaluated in strict uppercase formats."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['APPROVED', 'DENIED', 'PENDING']

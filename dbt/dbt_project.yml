@@ -1,0 +1,36 @@
+name: capital_one_analytics
+version: "1.0.0"
+config-version: 2
+
+profile: capital_one_analytics
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+# Medallion layout in DuckDB (data/warehouse.duckdb):
+#   bronze -> raw flattened landing data
+#   silver -> staging + intermediate (typed, cleaned)
+#   gold   -> marts consumed by Power BI
+#   audit  -> pipeline_runs, data_quality_checks
+models:
+  capital_one_analytics:
+    staging:
+      +schema: silver
+      # Python model that parses the raw CSV is the bronze landing table
+      base_flattened_data:
+        +schema: bronze
+        +materialized: table
+    intermediate:
+      +schema: silver
+    marts:
+      +schema: gold
+      +materialized: table
+
+on-run-start:
+  - "create schema if not exists bronze"
+  - "create schema if not exists silver"
+  - "create schema if not exists gold"
+  - "create schema if not exists audit"

@@ -1,0 +1,55 @@
+name: Run Data Pipeline
+
+on:
+  workflow_dispatch:
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+permissions:
+  contents: write
+
+jobs:
+  run-ingestion:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.10'
+
+    - name: Install Dependencies
+      run: |
+        pip install -r requirements.txt
+
+    - name: Run Bronze Ingestion
+      # Builds data/bronze/bronze_raw_landing.csv from the source CSV on every run.
+      # A non-zero exit (e.g. missing source file) fails this step, skips dbt build, and fails the job.
+      shell: bash
+      run: |
+        set -euo pipefail
+        python src/ingestion/file_loader.py --source data/bronze/sampledataset.csv --output-dir data/bronze
+        test -s data/bronze/bronze_raw_landing.csv
+
+    - name: Build and Test dbt Models (DuckDB)
+      working-directory: dbt
+      run: |
+        dbt build
+
+    - name: Log dbt Results to data/audit
+      if: always()  # record the results even when dbt build fails
+      run: |
+        python scripts/log_dbt_results.py
+
+    - name: Commit Quality Audits
+      if: always()  # keep the audit trail of failed runs too; the job still fails if an earlier step failed
+      run: |
+        git config --local user.email "action@github.com"
+        git config --local user.name "GitHub Action"
+        git add data/audit/
+        git commit -m "data: record pipeline run and data quality results" || echo "No changes to commit"
+        git push
+

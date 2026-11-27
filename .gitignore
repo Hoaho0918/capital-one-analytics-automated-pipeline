@@ -1,0 +1,19 @@
+# DuckDB warehouse (rebuilt by `cd dbt && dbt build`)
+data/warehouse.duckdb
+data/warehouse.duckdb.wal
+
+# dbt artifacts
+dbt/target/
+dbt/logs/
+dbt/.user.yml
+dbt/dbt_packages/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Generated data files (22 MB; rebuilt from the source CSV by src/ingestion/file_loader.py)
+data/bronze/bronze_raw_landing.csv
+
+# Dashboard screenshots (local visual checks only)
+dashboards/screenshots/

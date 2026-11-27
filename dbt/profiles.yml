@@ -1,0 +1,12 @@
+# Local DuckDB profile. No credentials needed; safe to commit.
+# dbt looks for profiles.yml in the current directory first, so run from dbt/:
+#   cd dbt && dbt build
+# Override the warehouse location with DUCKDB_PATH if needed.
+capital_one_analytics:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('DUCKDB_PATH', '../data/warehouse.duckdb') }}"
+      schema: main
+      threads: 4

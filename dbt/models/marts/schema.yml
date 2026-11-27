@@ -1,0 +1,74 @@
+version: 2
+
+models:
+  - name: customer_account_snapshot
+    description: "One row per account with the account's snapshot fields (balances, flows, loan terms)."
+    columns:
+      - name: account_id
+        description: "Primary key."
+        data_tests:
+          - unique
+          - not_null
+      - name: customer_id
+        description: "Owning customer."
+        data_tests:
+          - not_null
+
+  - name: customer_daily_summary
+    description: "Daily activity per customer. Grain: (customer_id, activity_date)."
+    data_tests:
+      - unique:
+          column_name: "customer_id || '|' || cast(activity_date as varchar)"
+    columns:
+      - name: customer_id
+        description: "Part of the composite key."
+        data_tests:
+          - not_null
+      - name: activity_date
+        description: "Part of the composite key."
+        data_tests:
+          - not_null
+
+  - name: customer_segment_metrics
+    description: >
+      Cohort metrics. Composite key:
+      (income_band, risk_tolerance_tier, investment_goal, education_level, region_code).
+    data_tests:
+      - unique:
+          column_name: "income_band || '|' || risk_tolerance_tier || '|' || investment_goal || '|' || education_level || '|' || region_code"
+    columns:
+      - name: income_band
+        description: "Income bucket: <1K, 1K-5K, 5K-15K, 15K-50K, 50K+. Part of the composite key."
+        data_tests:
+          - not_null
+      - name: risk_tolerance_tier
+        description: "Part of the composite key."
+        data_tests:
+          - not_null
+      - name: investment_goal
+        description: "Part of the composite key."
+        data_tests:
+          - not_null
+      - name: education_level
+        description: "Part of the composite key."
+        data_tests:
+          - not_null
+      - name: region_code
+        description: "Part of the composite key."
+        data_tests:
+          - not_null
+
+  - name: transaction_daily_summary
+    description: "Daily activity per account type. Grain: (activity_date, account_type)."
+    data_tests:
+      - unique:
+          column_name: "cast(activity_date as varchar) || '|' || account_type"
+    columns:
+      - name: activity_date
+        description: "Part of the composite key."
+        data_tests:
+          - not_null
+      - name: account_type
+        description: "Part of the composite key."
+        data_tests:
+          - not_null
