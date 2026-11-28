@@ -30,9 +30,6 @@ data/gold/*.parquet  ->  Power BI Desktop
 Audit: src/quality/tests.py writes data/audit/pipeline_runs.csv and data/audit/data_quality_checks.csv
 Orchestration (optional): airflow/dags/customer_transactions_dag.py (Airflow 3 + astronomer-cosmos)
 ```
-
-> `docs/architecture_diagram.png` is an older image. It shows the old file name spelling and does not show DuckDB, `gold.customer_account_snapshot` or the Parquet export. The text diagram above is current.
-
 ---
 
 ## Run locally
