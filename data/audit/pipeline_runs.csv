@@ -4,3 +4,5 @@ ad5f8e0f-2da4-4f08-875d-254063f12856,DBT_BUILD,SUCCESS,2026-11-27T23:14:51.45244
 5af20c56-72d1-46e1-b831-5d4ced59d210,DBT_BUILD,SUCCESS,2026-11-27T23:42:40.515896+00:00,2026-11-27T23:42:44.907364+00:00,
 30a3ebab-997a-42f5-ba15-891b0a4cd653,DBT_BUILD,SUCCESS,2026-11-28T00:31:47.660924+00:00,2026-11-28T00:31:53.986252+00:00,
 2fc56cf0-1f42-4aaa-941a-d0c0f9b30cba,DBT_BUILD,SUCCESS,2026-11-28T00:35:14.431849+00:00,2026-11-28T00:35:18.206120+00:00,
+cfeb3ec0-06b6-4c41-9150-8d78d19d2729,DBT_BUILD,FAILED,2026-11-28T00:38:18.011299+00:00,2026-11-28T00:38:21.608691+00:00,"Failed dbt nodes: relationships_stg_account_activity_customer_id__customer_id__ref_stg_customer_profile_, relationships_stg_loan_application_summary_customer_id__customer_id__ref_stg_customer_profile_"
+46088886392,WORKFLOW,FAILED,2026-11-28T00:38:22.388085+00:00,2026-11-28T00:38:22.389701+00:00,Failed step(s): Build and Test dbt Models (DuckDB) | https://github.com/Hoaho0918/capital-one-analytics-automated-pipeline/actions/runs/46088886392
