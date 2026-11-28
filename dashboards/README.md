@@ -70,7 +70,3 @@ python -m src.quality.investigator --dry-run  # preview prompts and token estima
 export ANTHROPIC_API_KEY=...                  # needed only for a real run
 python -m src.quality.investigator --max-checks 5
 ```
-
-## Screenshots
-
-Local visual-check screenshots go in `dashboards/screenshots/`, which is listed in `.gitignore`.
