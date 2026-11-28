@@ -5,31 +5,7 @@ A local medallion pipeline (Bronze -> Silver -> Gold) over a Kaggle fintech data
 ---
 
 ## Architecture
-
-```text
-data/bronze/sampledataset.csv                     (Kaggle source, 1,000 rows x 34 frozen columns)
-        |
-        |  src/ingestion/file_loader.py            adds ingested_at, source_file, batch_id
-        v
-data/bronze/bronze_raw_landing.csv
-        |
-        |  dbt (DuckDB: data/warehouse.duckdb)
-        v
-bronze.base_flattened_data      Python model: enforces the schema freeze, converts list cells to JSON
-        v
-silver.stg_*                    typed staging views; time series unnested to one row per account per day
-        v
-silver.int_clean_*              cleansed views (casing, range checks)
-        v
-gold.*                          reporting tables with key tests
-        |
-        |  scripts/export_gold.py
-        v
-data/gold/*.parquet  ->  Power BI Desktop
-
-Audit: src/quality/tests.py writes data/audit/pipeline_runs.csv and data/audit/data_quality_checks.csv
-Orchestration (optional): airflow/dags/customer_transactions_dag.py (Airflow 3 + astronomer-cosmos)
-```
+<img width="1672" height="941" alt="Customer Transactions Data Pipeline" src="https://github.com/user-attachments/assets/fe9ec153-126e-42b3-80f7-c7cddddb2704" />
 ---
 
 ## Run locally
