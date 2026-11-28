@@ -18,3 +18,4 @@ data/bronze/bronze_raw_landing.csv
 # Dashboard screenshots (local visual checks only)
 dashboards/screenshots/
 
+.DS_Store
