@@ -1,14 +1,3 @@
-"""
-Export every table in the DuckDB `gold` schema to data/gold/<table>.parquet
-for Power BI Desktop.
-
-Usage (from anywhere):
-    python scripts/export_gold.py
-
-Run after `cd dbt && dbt build`. Override the warehouse with DUCKDB_PATH.
-Each file is written to a temp name and then renamed, so Power BI never reads
-a half-written file.
-"""
 import os
 import sys
 from pathlib import Path
