@@ -2,49 +2,103 @@ name: Run Data Pipeline
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - 'data/incoming/**'
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
 permissions:
-  contents: write
+  contents: write   # commit audit logs, publish the data-output branch
+  issues: write     # open / update the failure issue
+  actions: read     # read failed step names from the jobs API
+
+concurrency:
+  group: data-pipeline-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   run-ingestion:
     runs-on: ubuntu-latest
     steps:
     - name: Checkout Code
+      id: checkout
       uses: actions/checkout@v4
+      with:
+        fetch-depth: 0  # full history: the newest data/incoming file is chosen by last commit time
 
     - name: Set up Python
+      id: setup_python
       uses: actions/setup-python@v5
       with:
         python-version: '3.10'
 
     - name: Install Dependencies
+      id: install
       run: |
         pip install -r requirements.txt
 
     - name: Run Bronze Ingestion
-      # Builds data/bronze/bronze_raw_landing.csv from the source CSV on every run.
-      # A non-zero exit (e.g. missing source file) fails this step, skips dbt build, and fails the job.
+      id: ingest
+      # Reads the newest CSV in data/incoming/, falling back to data/bronze/sampledataset.csv.
+      # A non-zero exit fails this step, skips dbt build, and fails the job.
       shell: bash
       run: |
         set -euo pipefail
-        python src/ingestion/file_loader.py --source data/bronze/sampledataset.csv --output-dir data/bronze
+        python src/ingestion/file_loader.py --output-dir data/bronze
         test -s data/bronze/bronze_raw_landing.csv
 
     - name: Build and Test dbt Models (DuckDB)
+      id: dbt_build
       working-directory: dbt
       run: |
         dbt build
 
+    - name: Export Gold Tables to Parquet
+      id: export_gold
+      run: |
+        python scripts/export_gold.py
+
     - name: Log dbt Results to data/audit
-      if: always()  # record the results even when dbt build fails
+      id: log_results
+      if: always()  # record the results even when dbt build fails; sets outputs.failed_checks
       run: |
         python scripts/log_dbt_results.py
 
+    - name: Investigate Failed Quality Checks
+      id: investigate
+      # Runs only when the logged dbt results contain failures; skips quietly without the secrets.
+      if: always() && steps.log_results.outputs.failed_checks == 'true'
+      env:
+        ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        PII_HASH_SALT: ${{ secrets.PII_HASH_SALT }}
+      shell: bash
+      run: |
+        if [ -z "${ANTHROPIC_API_KEY:-}" ] || [ -z "${PII_HASH_SALT:-}" ]; then
+          echo "::notice::ANTHROPIC_API_KEY or PII_HASH_SALT secret not set; skipping the investigator."
+          exit 0
+        fi
+        python -m src.quality.investigator
+
+    - name: Publish Outputs to data-output Branch
+      id: publish
+      if: success()  # only after a successful ingestion, dbt build and gold export
+      shell: bash
+      run: |
+        scripts/publish_data_output.sh data-output origin
+
+    - name: Record Workflow Failure in Audit Log
+      id: record_failure
+      if: failure()
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        STEPS_JSON: ${{ toJSON(steps) }}
+      run: |
+        python scripts/report_failure.py record
+
     - name: Commit Quality Audits
+      id: commit_audits
       if: always()  # keep the audit trail of failed runs too; the job still fails if an earlier step failed
       run: |
         git config --local user.email "action@github.com"
@@ -53,3 +107,11 @@ jobs:
         git commit -m "data: record pipeline run and data quality results" || echo "No changes to commit"
         git push
 
+    - name: Open or Update Failure Issue
+      id: alert
+      if: failure()
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        STEPS_JSON: ${{ toJSON(steps) }}
+      run: |
+        python scripts/report_failure.py issue

@@ -22,6 +22,23 @@ streamlit run dashboards/app.py
 
 Streamlit opens at http://localhost:8501. If any gold Parquet file is missing, the dashboard shows which files are missing and the commands that create them.
 
+### Fresh data without a restart
+
+Every read is cached by the modification time of the file it reads (each gold Parquet file and each audit CSV). After a new export, or a pull of the `data-output` branch, reload the browser page to see the new data. There is no need to restart Streamlit.
+
+To read the published `data-output` branch instead of local files:
+
+```bash
+git fetch origin data-output && git worktree add ../data-output origin/data-output
+DASHBOARD_GOLD_DIR=../data-output/data/gold DASHBOARD_AUDIT_DIR=../data-output/data/audit \
+  streamlit run dashboards/app.py
+```
+
+### Status header and alert banner (every page)
+
+- **Header:** time of the last successful run (latest `SUCCESS` row in `data/audit/pipeline_runs.csv`) and the row count of each gold table.
+- **Red banner:** shown when the latest logged run has status `FAILED` (a dbt build or a workflow failure recorded by `scripts/report_failure.py`), or when the latest run in `data/audit/data_quality_checks.csv` has failed checks.
+
 ## Pages
 
 | Page | Contents |

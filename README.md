@@ -44,7 +44,7 @@ Requirements: Python 3.10+, `pandas`, `duckdb`, `dbt-core` and `dbt-duckdb`. For
    ```bash
    python src/ingestion/file_loader.py
    ```
-   It writes `data/bronze/bronze_raw_landing.csv` (git-ignored; rebuilt on every run). Use `--source` and `--output-dir` to override the defaults. The command exits non-zero if ingestion fails.
+   It reads the newest CSV in `data/incoming/` (ranked by last git commit time, then file modification time), or `data/bronze/sampledataset.csv` when that folder has no CSV. It writes `data/bronze/bronze_raw_landing.csv` (git-ignored; rebuilt on every run). Use `--source` to force a file and `--output-dir` to change the landing folder. The command exits non-zero if ingestion fails.
 3. Build and test every layer:
    ```bash
    cd dbt && dbt build
@@ -54,6 +54,29 @@ Requirements: Python 3.10+, `pandas`, `duckdb`, `dbt-core` and `dbt-duckdb`. For
    ```bash
    python scripts/export_gold.py
    ```
+
+---
+
+## Automated refresh (GitHub Actions)
+
+`.github/workflows/run_pipeline.yml` runs on manual dispatch and on every push that changes `data/incoming/**`. To refresh the data, commit a new CSV (same 34 frozen headers) to `data/incoming/`.
+
+| Step | Runs when | What it does |
+| :--- | :--- | :--- |
+| Run Bronze Ingestion | previous steps succeeded | Ingests the newest file in `data/incoming/`, falling back to `sampledataset.csv`. A failure fails the job. |
+| Build and Test dbt Models | previous steps succeeded | `dbt build` (all models and tests). |
+| Export Gold Tables to Parquet | previous steps succeeded | `scripts/export_gold.py` |
+| Log dbt Results | always | Appends results to `data/audit/` and reports whether any check failed. |
+| Investigate Failed Quality Checks | only if checks failed | Runs `src/quality/investigator.py`; skips quietly if the `ANTHROPIC_API_KEY` or `PII_HASH_SALT` secret is missing. |
+| Publish Outputs to data-output Branch | `success()` only | Force-pushes a single orphan commit containing only `data/gold/*.parquet` and `data/audit/*.csv` to the `data-output` branch (never `.duckdb`, `dbt/target/`, source or raw bronze files). |
+| Record Workflow Failure | `failure()` | Adds a `WORKFLOW,FAILED` row with the failed steps and run URL to `data/audit/pipeline_runs.csv`. |
+| Commit Quality Audits | always | Commits `data/audit/` to the branch that ran. |
+| Open or Update Failure Issue | `failure()` | Keeps one open issue labelled `pipeline-failure`, titled `Pipeline failure: run <run_id>`. A new failure retitles it with the latest run ID and adds a comment with the failed step names and run URL; if none is open, a new one is created. |
+
+Permissions: `contents: write`, `issues: write`, `actions: read`. Runs are serialized per branch (`concurrency`).
+Repository secrets: `ANTHROPIC_API_KEY` and `PII_HASH_SALT` (both optional; without them the investigator is skipped).
+
+To use the published data, check out the branch, for example `git fetch origin data-output && git worktree add ../data-output origin/data-output`. Then point the dashboard at it with `DASHBOARD_GOLD_DIR=../data-output/data/gold DASHBOARD_AUDIT_DIR=../data-output/data/audit`.
 
 ---
 
@@ -218,7 +241,8 @@ Exported gold.transaction_daily_summary: 2723 rows -> data/gold/transaction_dail
 
 ## Known limitations
 
-- `.github/workflows/run_pipeline.yml` ingests from `data/bronze/sampledataset.csv`, runs `dbt build`, logs the results and commits only `data/audit/`. It needs the source CSV in the checkout; if the file is missing, ingestion fails and so does the workflow.
+- The workflow has been tested locally (step logic, publishing to a local remote, issue handling against a fake GitHub API) but not yet on GitHub itself. The fallback source `data/bronze/sampledataset.csv` must stay in the repository, or a run with an empty `data/incoming/` fails at ingestion.
+- When the GitHub jobs API is unavailable, failure records and issues list step IDs (such as `dbt_build`) instead of step names.
 - The Airflow DAG targets Airflow 3 with Cosmos and the local DuckDB profile, but it has not been run in a real Airflow 3 install yet. It runs one task at a time because DuckDB allows only one writer.
 - When Cosmos runs dbt from a temporary copy of the project, `run_results.json` may not reach `dbt/target`, and the SILVER/GOLD audit tasks then log a warning instead of test results.
 - Staging column names do not yet follow the `customer_profile_customer_id` naming convention.
