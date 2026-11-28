@@ -14,6 +14,7 @@ Usage (from anywhere, after `cd dbt && dbt build`):
   1 when run_results.json is missing.
 """
 import json
+import os
 import sys
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -35,11 +36,20 @@ LAYER = "DBT_BUILD"
 FAILED_DBT_STATUSES = {"error", "fail", "runtime error"}
 
 
+def _write_github_output(name: str, value: str) -> None:
+    """Expose a step output when running in GitHub Actions (no-op locally)."""
+    output_file = os.environ.get("GITHUB_OUTPUT")
+    if output_file:
+        with open(output_file, "a") as f:
+            f.write(f"{name}={value}\n")
+
+
 def main(target_dir: Path) -> int:
     initialize_audit_tables()
     results_file = target_dir / "run_results.json"
 
     if not results_file.exists():
+        _write_github_output("failed_checks", "false")  # no dbt results, so no quality checks to investigate
         now = datetime.now(timezone.utc).isoformat()
         log_pipeline_run(str(uuid.uuid4()), LAYER, "FAILED", now,
                          f"run_results.json not found in {target_dir}")
@@ -49,6 +59,13 @@ def main(target_dir: Path) -> int:
     data = json.loads(results_file.read_text())
     run_id = data["metadata"]["invocation_id"]
 
+    failed_nodes = sorted(
+        r["unique_id"].split(".")[2] if r["unique_id"].count(".") >= 2 else r["unique_id"]
+        for r in data.get("results", [])
+        if str(r.get("status", "")).lower() in FAILED_DBT_STATUSES
+    )
+    _write_github_output("failed_checks", "true" if failed_nodes else "false")
+
     already_logged = pd.read_csv(AUDIT_RUNS_PATH, dtype=str)["run_id"].eq(run_id).any()
     if already_logged:
         print(f"dbt invocation {run_id} is already in the audit log; nothing to do.")
@@ -56,12 +73,6 @@ def main(target_dir: Path) -> int:
 
     generated_at = datetime.fromisoformat(data["metadata"]["generated_at"].replace("Z", "+00:00"))
     started_at = (generated_at - timedelta(seconds=float(data.get("elapsed_time", 0)))).isoformat()
-
-    failed_nodes = sorted(
-        r["unique_id"].split(".")[2] if r["unique_id"].count(".") >= 2 else r["unique_id"]
-        for r in data.get("results", [])
-        if str(r.get("status", "")).lower() in FAILED_DBT_STATUSES
-    )
 
     log_dbt_test_results(run_id, str(target_dir), LAYER)
     log_pipeline_run(

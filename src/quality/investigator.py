@@ -372,6 +372,9 @@ def run(*, dry_run: bool, max_checks: int = MAX_CHECKS_CAP,
     if failed.empty:
         out("No failed checks in the latest run. Nothing to investigate.")
         return 0
+    if not dry_run and client_factory is make_client and not os.environ.get(API_KEY_ENV_VAR):
+        out(f"{API_KEY_ENV_VAR} is not set; skipping the investigator (nothing written).")
+        return 0
 
     manifest = load_manifest(manifest_path)
     now = lambda: datetime.now(timezone.utc).isoformat()  # noqa: E731

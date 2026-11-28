@@ -1,15 +1,47 @@
 import argparse
 import os
+import subprocess
 import sys
 import uuid
 from pathlib import Path
+from typing import Optional
 
 import pandas as pd
 from datetime import datetime, timezone
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_SOURCE = REPO_ROOT / "data" / "bronze" / "sampledataset.csv"
+DEFAULT_SOURCE = REPO_ROOT / "data" / "bronze" / "sampledataset.csv"   # fallback when data/incoming/ is empty
+DEFAULT_INCOMING_DIR = REPO_ROOT / "data" / "incoming"
 DEFAULT_OUTPUT_DIR = REPO_ROOT / "data" / "bronze"
+
+
+def _git_commit_time(path: Path) -> Optional[int]:
+    """Unix time of the last commit touching `path`, or None (untracked file, no git, shallow history)."""
+    try:
+        result = subprocess.run(
+            ["git", "log", "-1", "--format=%ct", "--", str(path)],
+            cwd=REPO_ROOT, capture_output=True, text=True, timeout=10, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    value = result.stdout.strip()
+    return int(value) if result.returncode == 0 and value.isdigit() else None
+
+
+def newest_incoming_file(incoming_dir: Path) -> Optional[Path]:
+    """Newest *.csv in incoming_dir. Ranked by last git commit time (a CI checkout gives every
+    file the same mtime), falling back to the file's mtime; ties broken by file name."""
+    if not incoming_dir.is_dir():
+        return None
+    candidates = [p for p in incoming_dir.glob("*.csv") if p.is_file()]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda p: (_git_commit_time(p) or int(p.stat().st_mtime), p.name))
+
+
+def resolve_source(incoming_dir: Path = DEFAULT_INCOMING_DIR, fallback: Path = DEFAULT_SOURCE) -> Path:
+    newest = newest_incoming_file(incoming_dir)
+    return newest if newest is not None else fallback
 
 def ingest_to_bronze(source_file_path: str, output_directory: str):
     print("--- PIPELINE DIAGNOSTICS ---")
@@ -46,13 +78,18 @@ def ingest_to_bronze(source_file_path: str, output_directory: str):
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Ingest the source CSV into data/bronze/bronze_raw_landing.csv.")
-    parser.add_argument("--source", default=str(DEFAULT_SOURCE),
-                        help="source CSV (default: data/bronze/sampledataset.csv)")
+    parser.add_argument("--source", default=None,
+                        help="explicit source CSV (default: newest *.csv in --incoming-dir, "
+                             "else data/bronze/sampledataset.csv)")
+    parser.add_argument("--incoming-dir", default=str(DEFAULT_INCOMING_DIR),
+                        help="folder searched for the newest CSV (default: data/incoming)")
     parser.add_argument("--output-dir", default=str(DEFAULT_OUTPUT_DIR),
                         help="landing directory (default: data/bronze)")
     args = parser.parse_args(argv)
+    source = Path(args.source) if args.source else resolve_source(Path(args.incoming_dir), DEFAULT_SOURCE)
+    print(f"Selected source file: {source}")
     try:
-        ingest_to_bronze(args.source, args.output_dir)
+        ingest_to_bronze(str(source), args.output_dir)
     except Exception as exc:  # any failure must give a non-zero exit code so CI fails
         print(f"INGESTION FAILED: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1

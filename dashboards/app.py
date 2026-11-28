@@ -18,8 +18,9 @@ import pandas as pd
 import streamlit as st
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-GOLD_DIR = REPO_ROOT / "data" / "gold"
-AUDIT_DIR = REPO_ROOT / "data" / "audit"
+# Overridable for tests or for reading a checkout of the data-output branch.
+GOLD_DIR = Path(os.environ.get("DASHBOARD_GOLD_DIR", REPO_ROOT / "data" / "gold"))
+AUDIT_DIR = Path(os.environ.get("DASHBOARD_AUDIT_DIR", REPO_ROOT / "data" / "audit"))
 CHECKS_CSV = AUDIT_DIR / "data_quality_checks.csv"
 FAULTS_CSV = AUDIT_DIR / "fault_reports.csv"
 
@@ -58,17 +59,38 @@ def _parquet(table: str) -> str:
     return f"read_parquet('{path}')"
 
 
+def _mtime_ns(path: Path):
+    try:
+        return path.stat().st_mtime_ns
+    except FileNotFoundError:
+        return None
+
+
+def gold_version() -> tuple:
+    """Modified time of every gold Parquet file. Part of each cache key, so a new export
+    (e.g. pulled from the data-output branch) shows up on the next page load without a restart."""
+    return tuple((t, _mtime_ns(GOLD_DIR / f"{t}.parquet")) for t in GOLD_TABLES)
+
+
 @st.cache_data(show_spinner=False)
-def query(sql: str) -> pd.DataFrame:
+def _cached_query(sql: str, version: tuple) -> pd.DataFrame:  # version is only a cache key
     with duckdb.connect() as con:  # in-memory; reads Parquet/CSV files only
         return con.execute(sql).df()
 
 
+def query(sql: str) -> pd.DataFrame:
+    return _cached_query(sql, gold_version())
+
+
 @st.cache_data(show_spinner=False)
-def read_csv_text(path: str) -> pd.DataFrame:
+def _cached_csv(path: str, version) -> pd.DataFrame:  # version is only a cache key
     escaped = path.replace("'", "''")
     with duckdb.connect() as con:
         return con.execute(f"select * from read_csv('{escaped}', all_varchar = true, header = true)").df()
+
+
+def read_csv_text(path: str) -> pd.DataFrame:
+    return _cached_csv(path, _mtime_ns(Path(path)))
 
 
 # ---------------------------------------------------------------------------
@@ -389,6 +411,68 @@ def page_data_quality() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Status header and failure banner (shown on every page)
+# ---------------------------------------------------------------------------
+RUNS_CSV = AUDIT_DIR / "pipeline_runs.csv"
+
+
+def _read_audit(path: Path, time_col: str) -> pd.DataFrame:
+    if not path.exists():
+        return pd.DataFrame()
+    df = read_csv_text(str(path))
+    if df.empty or time_col not in df.columns:
+        return pd.DataFrame()
+    df = df.copy()
+    df["_ts"] = pd.to_datetime(df[time_col], utc=True, format="ISO8601", errors="coerce")
+    return df.dropna(subset=["_ts"]).sort_values("_ts")
+
+
+def pipeline_status() -> dict:
+    runs = _read_audit(RUNS_CSV, "completed_at")
+    checks = _read_audit(CHECKS_CSV, "checked_at")
+    latest_run = runs.iloc[-1] if not runs.empty else None
+    successes = runs[runs["status"] == "SUCCESS"] if not runs.empty else runs
+    failed_checks = 0
+    if not checks.empty:
+        latest_checks = checks[checks["run_id"] == checks.iloc[-1]["run_id"]]
+        failed_checks = int((latest_checks["status"] == "FAIL").sum())
+    return {
+        "latest_run": latest_run,
+        "last_success": successes.iloc[-1]["_ts"] if not successes.empty else None,
+        "failed_checks": failed_checks,
+    }
+
+
+def render_status_header(missing_tables: list) -> None:
+    status = pipeline_status()
+    latest = status["latest_run"]
+
+    alerts = []
+    if latest is not None and latest["status"] == "FAILED":
+        detail = str(latest.get("error_message") or "").strip()
+        detail = (detail[:200] + "…") if len(detail) > 200 else detail
+        alerts.append(f"the latest pipeline run failed ({latest['layer']}, "
+                      f"{latest['_ts']:%Y-%m-%d %H:%M} UTC)" + (f": {detail}" if detail else ""))
+    if status["failed_checks"]:
+        alerts.append(f"{status['failed_checks']} data-quality check(s) failed in the latest run")
+    if alerts:
+        st.error("**Pipeline alert:** " + "; ".join(alerts) + ". See the Data quality page.")
+
+    left, right = st.columns([1, 3])
+    last_success = status["last_success"]
+    left.metric("Last successful run",
+                f"{last_success:%Y-%m-%d %H:%M} UTC" if last_success is not None else "none recorded")
+    counts = []
+    for t in GOLD_TABLES:
+        if t in missing_tables:
+            counts.append(f"{t}: missing")
+        else:
+            n = int(query(f"select count(*) as n from {_parquet(t)}").iloc[0]["n"])
+            counts.append(f"{t}: {n:,}")
+    right.caption("**Gold row counts** · " + " · ".join(counts))
+
+
+# ---------------------------------------------------------------------------
 # App
 # ---------------------------------------------------------------------------
 missing_tables = [t for t in GOLD_TABLES if not (GOLD_DIR / f"{t}.parquet").exists()]
@@ -400,6 +484,8 @@ PAGES = {
 }
 page = st.sidebar.radio("Page", list(PAGES))
 st.sidebar.caption("KPI definitions: docs/kpi_definitions.md")
+
+render_status_header(missing_tables)
 
 if missing_tables and page != "Data quality":
     st.error("Missing gold Parquet files: " + ", ".join(f"{t}.parquet" for t in missing_tables)
